@@ -123,7 +123,7 @@ func readGeneratedContent(t *testing.T, filePath string) string {
 
 func verifyBasicContent(t *testing.T, content string) {
 	expectations := map[string]string{
-		"# 測試文章標題":                                              "Generated markdown should contain title",
+		"# 測試文章標題": "Generated markdown should contain title",
 		"https://www.ptt.cc/bbs/Beauty/M.1234567890.A.ABC.html": "Generated markdown should contain article URL",
 		"**推文數量**: 100":                                         "Generated markdown should contain push count",
 		"## 圖片列表":                                               "Generated markdown should contain images section",
