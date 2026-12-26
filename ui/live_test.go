@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -351,5 +352,49 @@ func TestTruncate(t *testing.T) {
 				t.Errorf("truncate(%q, %d) 產生非法 UTF-8: %q", tt.input, tt.maxLen, got)
 			}
 		})
+	}
+}
+
+// 發生錯誤時，結束畫面不可顯示「完成！」
+func TestLiveModel_ErrorEventShownWhenDone(t *testing.T) {
+	_, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	m := newLiveModel(LiveConfig{Board: "nope", Pages: 1}, make(chan types.ProgressEvent), cancel)
+	m.handleEvent(types.ProgressEvent{Type: types.EventError, Message: "獲取最大頁數失敗: HTTP 狀態錯誤: 404"})
+	m.handleEvent(types.ProgressEvent{Type: types.EventCrawlerDone, Message: "總耗時: 1s"})
+
+	content := m.View().Content
+	if !strings.Contains(content, "HTTP 狀態錯誤: 404") {
+		t.Error("view should show the error message")
+	}
+	if !strings.Contains(content, "發生 1 個錯誤") {
+		t.Error("view should show the error count when done")
+	}
+	if strings.Contains(content, "完成！") {
+		t.Error("view should not claim success when errors occurred")
+	}
+}
+
+// SIGTERM 由 Bubble Tea 轉為 QuitMsg 直接結束程式，不會經過按鍵處理的 cancel，
+// 此時仍須取消 crawler，否則主程式會一直等到整個爬取跑完
+func TestRunProgram_CancelsCrawlerOnExternalQuit(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	progressCh := make(chan types.ProgressEvent)
+	defer close(progressCh)
+
+	p := tea.NewProgram(
+		newLiveModel(LiveConfig{Board: "test", Pages: 1}, progressCh, cancel),
+		tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer(),
+	)
+	go p.Quit()
+
+	if err := runProgram(p, cancel); err != nil {
+		t.Fatalf("runProgram() error = %v", err)
+	}
+	if ctx.Err() == nil {
+		t.Error("crawler context should be canceled after the TUI exits")
 	}
 }

@@ -12,6 +12,7 @@ const (
 	EventDownloadDone                   // 圖片下載完成
 	EventDownloadFail                   // 圖片下載失敗
 	EventCrawlerDone                    // 爬蟲全部完成
+	EventError                          // 下載以外的錯誤（如看板不存在、文章爬取失敗）
 )
 
 // ProgressEvent 表示爬蟲執行過程中的進度事件

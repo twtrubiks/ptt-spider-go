@@ -25,6 +25,7 @@ var (
 	liveIdleStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("242"))
 	liveLogHeaderStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("252"))
 	liveDoneStyle      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("10"))
+	liveErrorStyle     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
 )
 
 // LiveConfig 設定即時進度 TUI 的參數
@@ -55,6 +56,7 @@ type liveModel struct {
 	imagesTotal  int
 	downloadOK   int
 	downloadFail int
+	errorCount   int // 下載以外的錯誤數
 
 	// Worker 狀態：workerID → 目前訊息
 	workers     map[int]string
@@ -173,6 +175,10 @@ func (m *liveModel) handleEvent(evt types.ProgressEvent) {
 		m.workers[evt.WorkerID] = workerStatusIdle
 		m.addLog(ts, " ERR", fmt.Sprintf("Worker#%d %s", evt.WorkerID, evt.Message))
 
+	case types.EventError:
+		m.errorCount++
+		m.addLog(ts, " ERR", evt.Message)
+
 	case types.EventCrawlerDone:
 		m.done = true
 		m.doneMsg = evt.Message
@@ -278,7 +284,7 @@ func (m liveModel) View() tea.View {
 
 	// 底部
 	if m.done {
-		b.WriteString(liveDoneStyle.Render(fmt.Sprintf("完成！%s", m.doneMsg)))
+		b.WriteString(m.doneSummary())
 		b.WriteString("\n")
 		b.WriteString(liveDimStyle.Render("按 Enter 或 q 離開"))
 		b.WriteString("\n")
@@ -288,6 +294,14 @@ func (m liveModel) View() tea.View {
 	}
 
 	return m.newAltScreenView(b.String())
+}
+
+// doneSummary 產生結束訊息，過程中有錯誤時不顯示為成功
+func (m liveModel) doneSummary() string {
+	if m.errorCount > 0 {
+		return liveErrorStyle.Render(fmt.Sprintf("已結束，過程中發生 %d 個錯誤。%s", m.errorCount, m.doneMsg))
+	}
+	return liveDoneStyle.Render(fmt.Sprintf("完成！%s", m.doneMsg))
 }
 
 // newAltScreenView 建立啟用 AltScreen 的 tea.View
@@ -320,10 +334,16 @@ func truncate(s string, maxLen int) string {
 
 // RunLiveTUI 啟動即時進度 TUI，阻塞直到爬蟲完成或使用者中斷。
 // progressCh 由 Crawler 的 WithProgress option 注入的同一個 channel。
-// cancel 用於在使用者按 Ctrl+C 時取消 crawler 的 context。
+// cancel 用於取消 crawler 的 context，不論 TUI 因何種原因結束都會呼叫。
 func RunLiveTUI(cfg LiveConfig, progressCh <-chan types.ProgressEvent, cancel context.CancelFunc) error {
-	m := newLiveModel(cfg, progressCh, cancel)
-	p := tea.NewProgram(m)
+	return runProgram(tea.NewProgram(newLiveModel(cfg, progressCh, cancel)), cancel)
+}
+
+// runProgram 執行 Bubble Tea 程式，返回前必定取消 crawler 的 context
+// （SIGTERM/SIGINT 由 Bubble Tea 攔截並直接結束，不會經過 Update 的 cancel；
+// 正常完成時爬蟲已結束，多呼叫一次 cancel 沒有影響）。
+func runProgram(p *tea.Program, cancel context.CancelFunc) error {
+	defer cancel()
 	_, err := p.Run()
 	return err
 }

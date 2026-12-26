@@ -138,7 +138,7 @@ func TestCrawler_ArticleProducerWithMocks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	go crawler.articleProducer(ctx, articleChan)
+	go func() { _ = crawler.articleProducer(ctx, articleChan) }()
 
 	// Collect articles
 	var articles []types.ArticleInfo
@@ -352,7 +352,9 @@ func TestCrawler_ErrorHandling(t *testing.T) {
 	defer cancel()
 
 	// This should complete without panicking even with network errors
-	crawler.articleProducer(ctx, articleChan)
+	if err := crawler.articleProducer(ctx, articleChan); err == nil {
+		t.Error("articleProducer() error = nil, want network error")
+	}
 
 	// Channel should be closed (no articles due to error)
 	select {

@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/twtrubiks/ptt-spider-go/config"
@@ -111,6 +112,10 @@ type Crawler struct {
 	// 撞名時加序號後綴避免互相覆蓋。contentParser 並行呼叫，需以 mutex 保護。
 	dirMu    sync.Mutex
 	usedDirs map[string]string // 目錄名 → 文章 URL
+
+	// 文章爬取結果計數，供 Run 判斷是否完全沒有爬到內容
+	articlesOK     atomic.Int64
+	articlesFailed atomic.Int64
 }
 
 // emit 發送進度事件到 progress channel，channel 為 nil 時不執行任何操作。
@@ -123,6 +128,17 @@ func (c *Crawler) emit(evt types.ProgressEvent) {
 	case c.progress <- evt:
 	default:
 	}
+}
+
+// reportError 記錄錯誤並發送 EventError。
+// TUI 模式使用 NoopLogger，錯誤只能透過進度事件讓使用者看到。
+// 圖片下載失敗請改用 emitDownloadFail，以維持下載進度的計數。
+func (c *Crawler) reportError(format string, args ...any) {
+	c.logger.Error(format, args...)
+	c.emit(types.ProgressEvent{
+		Type:    types.EventError,
+		Message: fmt.Sprintf(format, args...),
+	})
 }
 
 // NewCrawler 建立一個新的 Crawler 實例.
@@ -230,12 +246,11 @@ func (c *Crawler) startWorkers(ctx context.Context, channels *WorkerChannels) *W
 }
 
 // startProducer 根據模式啟動相應的生產者
-func (c *Crawler) startProducer(ctx context.Context, articleChan chan<- types.ArticleInfo) {
+func (c *Crawler) startProducer(ctx context.Context, articleChan chan<- types.ArticleInfo) error {
 	if c.fileURL != "" {
-		c.articleProducerFromFile(ctx, articleChan)
-	} else {
-		c.articleProducer(ctx, articleChan)
+		return c.articleProducerFromFile(ctx, articleChan)
 	}
+	return c.articleProducer(ctx, articleChan)
 }
 
 // waitAndCleanup 等待所有工人完成並進行清理
@@ -256,13 +271,16 @@ func (c *Crawler) waitAndCleanup(workers *Workers, channels *WorkerChannels) {
 	workers.Markdown.Wait()
 }
 
-// logCompletion 記錄完成信息
-func (c *Crawler) logCompletion(ctx context.Context, startTime time.Time) {
+// logCompletion 記錄完成信息，runErr 為 Run 即將回傳的錯誤
+func (c *Crawler) logCompletion(ctx context.Context, startTime time.Time, runErr error) {
 	duration := time.Since(startTime)
 
-	if ctx.Err() != nil {
+	switch {
+	case runErr != nil:
+		c.logger.Error("爬蟲失敗: %v，總耗時: %s", runErr, duration)
+	case ctx.Err() != nil:
 		c.logger.Warn("爬蟲因中斷信號而結束，總耗時: %s", duration)
-	} else {
+	default:
 		c.logger.Success("爬蟲結束，總耗時: %s", duration)
 	}
 
@@ -287,7 +305,11 @@ func (c *Crawler) logCompletion(ctx context.Context, startTime time.Time) {
 // 4. markdownWorker: 生成 Markdown 檔案（單個）
 //
 // 支援優雅關閉，當 context 被取消時會停止所有 worker.
-func (c *Crawler) Run(ctx context.Context) {
+//
+// 完全沒有爬到內容時回傳錯誤（無法取得文章列表，或所有文章皆失敗）；
+// 個別文章或圖片失敗只會記錄，不影響回傳值。
+// 被 ctx 中斷不視為失敗，需要區分時請檢查 ctx.Err().
+func (c *Crawler) Run(ctx context.Context) error {
 	startTime := time.Now()
 	c.logger.Info("爬蟲啟動...")
 
@@ -306,10 +328,9 @@ func (c *Crawler) Run(ctx context.Context) {
 	workers := c.startWorkers(ctx, channels)
 
 	// 非同步啟動生產者，避免 context 取消時阻塞在 channel 寫入造成 deadlock
-	producerDone := make(chan struct{})
+	producerErr := make(chan error, 1)
 	go func() {
-		defer close(producerDone)
-		c.startProducer(ctx, channels.ArticleInfo)
+		producerErr <- c.startProducer(ctx, channels.ArticleInfo)
 	}()
 
 	// 等待完成和清理
@@ -318,10 +339,22 @@ func (c *Crawler) Run(ctx context.Context) {
 	// ctx 取消時 workers 會提前退出，此時 producer 可能仍在執行。
 	// 必須等它結束才能返回，否則 TUI 模式在 Run 返回後關閉 progress channel，
 	// producer 的 emit 會對已關閉的 channel 做 send 而 panic。
-	<-producerDone
+	err := <-producerErr
+	if err == nil && ctx.Err() == nil {
+		err = c.checkArticleResults()
+	}
 
 	// 記錄完成信息和最終記憶體狀態
-	c.logCompletion(ctx, startTime)
+	c.logCompletion(ctx, startTime, err)
+	return err
+}
+
+// checkArticleResults 在所有文章皆爬取失敗時回傳錯誤
+func (c *Crawler) checkArticleResults() error {
+	if failed := c.articlesFailed.Load(); failed > 0 && c.articlesOK.Load() == 0 {
+		return fmt.Errorf("全部 %d 篇文章皆爬取失敗", failed)
+	}
+	return nil
 }
 
 // fetchMaxPage 從看板首頁取得最大頁數
@@ -346,28 +379,52 @@ func (c *Crawler) fetchMaxPage(ctx context.Context) (int, error) {
 	return c.parser.ParseMaxPage(resp.Body)
 }
 
-// articleProducer 產生文章資訊到 channel
-func (c *Crawler) articleProducer(ctx context.Context, articleInfoChan chan<- types.ArticleInfo) {
+// fetchArticleList 取得並解析單一列表頁的文章
+func (c *Crawler) fetchArticleList(ctx context.Context, pageURL string) ([]types.ArticleInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", pageURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("建立請求失敗: %w", err)
+	}
+
+	resp, err := doWithRetry(ctx, c.client, req, c.logger)
+	if err != nil {
+		return nil, fmt.Errorf("發送請求失敗: %w", err)
+	}
+	defer ioutil.CloseWithLog(resp.Body, "列表頁回應 Body")
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP 狀態錯誤: %d", resp.StatusCode)
+	}
+
+	return c.parser.ParseArticles(resp.Body)
+}
+
+// articleProducer 產生文章資訊到 channel。
+// 無法取得最大頁數或所有列表頁皆失敗時回傳錯誤，被中斷時回傳 nil。
+func (c *Crawler) articleProducer(ctx context.Context, articleInfoChan chan<- types.ArticleInfo) error {
 	defer close(articleInfoChan)
 
 	maxPage, err := c.fetchMaxPage(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			c.logger.Warn("獲取最大頁數時被中斷: %v", ctx.Err())
-			return
+			return nil
 		}
-		c.logger.Error("獲取最大頁數失敗: %v", err)
-		return
+		err = fmt.Errorf("獲取最大頁數失敗: %w", err)
+		c.reportError("%v", err)
+		return err
 	}
 
 	c.logger.Info("看板 %s 最大頁數為: %d", c.board, maxPage)
 
+	parsedPages := 0
+	var lastErr error
 	for i := 0; i < c.pages; i++ {
 		// 檢查 context 是否已取消
 		select {
 		case <-ctx.Done():
 			c.logger.Warn("文章列表爬取被中斷")
-			return
+			return nil
 		default:
 		}
 
@@ -375,33 +432,22 @@ func (c *Crawler) articleProducer(ctx context.Context, articleInfoChan chan<- ty
 		if currentPage < 1 {
 			// 已越過看板第一頁，index0.html 等頁面不存在
 			c.logger.Warn("要求頁數 %d 超過看板實際頁數 %d，提前結束", c.pages, maxPage)
-			return
+			break
 		}
 		pageURL := fmt.Sprintf("%s/bbs/%s/index%d.html", constants.PttBaseURL, c.board, currentPage)
 		c.logger.Info("正在爬取看板列表: %s", pageURL)
 
-		req, err := http.NewRequestWithContext(ctx, "GET", pageURL, nil)
-		if err != nil {
-			c.logger.Error("建立請求失敗: %s, 錯誤: %v", pageURL, err)
-			continue
-		}
-
-		resp, err := doWithRetry(ctx, c.client, req, c.logger)
+		articles, err := c.fetchArticleList(ctx, pageURL)
 		if err != nil {
 			if ctx.Err() != nil {
 				c.logger.Warn("列表頁爬取被中斷")
-				return
+				return nil
 			}
-			c.logger.Error("爬取列表頁失敗: %s, 錯誤: %v", pageURL, err)
+			c.reportError("爬取列表頁失敗: %s, 錯誤: %v", pageURL, err)
+			lastErr = err
 			continue
 		}
-
-		articles, err := c.parser.ParseArticles(resp.Body)
-		ioutil.CloseWithLog(resp.Body, "回應 Body")
-		if err != nil {
-			c.logger.Error("解析列表頁失敗: %s, 錯誤: %v", pageURL, err)
-			continue
-		}
+		parsedPages++
 
 		c.emit(types.ProgressEvent{
 			Type:        types.EventPageParsed,
@@ -415,12 +461,18 @@ func (c *Crawler) articleProducer(ctx context.Context, articleInfoChan chan<- ty
 				select {
 				case <-ctx.Done():
 					c.logger.Warn("文章列表發送被中斷")
-					return
+					return nil
 				case articleInfoChan <- article:
 				}
 			}
 		}
 	}
+
+	// 部分列表頁失敗時仍有結果；全部失敗則等同沒有爬到任何內容
+	if parsedPages == 0 && lastErr != nil {
+		return fmt.Errorf("所有列表頁皆爬取失敗: %w", lastErr)
+	}
+	return nil
 }
 
 // contentParser 從文章資訊解析內容，並分派下載和 Markdown 任務
@@ -452,8 +504,10 @@ func (c *Crawler) processArticle(ctx context.Context, article types.ArticleInfo,
 
 	parsedTitle, imgURLs, err := c.fetchAndParseArticle(ctx, article)
 	if err != nil {
+		c.articlesFailed.Add(1)
 		return // 錯誤已在函數內記錄
 	}
+	c.articlesOK.Add(1)
 
 	// 同一張圖可能在原文與推文中重複出現，派發前先去重，
 	// 避免多個 worker 同時寫入同一檔案造成毀損
@@ -501,7 +555,7 @@ func (c *Crawler) shouldStop(ctx context.Context, msg string) bool {
 func (c *Crawler) fetchAndParseArticle(ctx context.Context, article types.ArticleInfo) (string, []string, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", article.URL, nil)
 	if err != nil {
-		c.logger.Error("建立文章請求失敗: %s, 錯誤: %v", article.URL, err)
+		c.reportError("建立文章請求失敗: %s, 錯誤: %v", article.URL, err)
 		return "", nil, err
 	}
 
@@ -511,20 +565,25 @@ func (c *Crawler) fetchAndParseArticle(ctx context.Context, article types.Articl
 			c.logger.Warn("文章爬取被中斷")
 			return "", nil, err
 		}
-		c.logger.Error("爬取文章頁失敗: %s, 錯誤: %v", article.URL, err)
+		c.reportError("爬取文章頁失敗: %s, 錯誤: %v", article.URL, err)
 		return "", nil, err
 	}
 	defer ioutil.CloseWithLog(resp.Body, "回應 Body")
 
 	if resp.StatusCode != http.StatusOK {
 		err := fmt.Errorf("HTTP 狀態錯誤: %d", resp.StatusCode)
-		c.logger.Error("爬取文章頁失敗: %s, 錯誤: %v", article.URL, err)
+		c.reportError("爬取文章頁失敗: %s, 錯誤: %v", article.URL, err)
 		return "", nil, err
 	}
 
 	parsedTitle, imgURLs, err := c.parser.ParseArticleContent(resp.Body)
 	if err != nil {
-		c.logger.Error("解析文章頁失敗: %s, 錯誤: %v", article.URL, err)
+		if ctx.Err() != nil {
+			// 中斷時 body 讀到一半會解析失敗，不是真正的錯誤
+			c.logger.Warn("文章解析被中斷")
+			return "", nil, err
+		}
+		c.reportError("解析文章頁失敗: %s, 錯誤: %v", article.URL, err)
 		return "", nil, err
 	}
 
@@ -630,7 +689,7 @@ func (c *Crawler) markdownWorker(ctx context.Context, tasks <-chan types.Markdow
 			}
 			c.logger.Info("正在為文章「%s」產生 Markdown 檔案", task.Title)
 			if err := c.markdownGenerator.Generate(task); err != nil {
-				c.logger.Error("產生 Markdown 失敗: %v", err)
+				c.reportError("產生 Markdown 失敗: %v", err)
 			}
 		}
 	}
@@ -655,11 +714,23 @@ func uniqueStrings(items []string) []string {
 	return result
 }
 
+// emitDownloadFail 發送下載失敗事件。
+// 每個已發送 EventDownloadStart 的任務，除非被中斷，失敗時都必須呼叫，
+// 否則 TUI 的下載進度到不了 100%。
+func (c *Crawler) emitDownloadFail(id int, format string, args ...any) {
+	c.emit(types.ProgressEvent{
+		Type:     types.EventDownloadFail,
+		WorkerID: id,
+		Message:  fmt.Sprintf(format, args...),
+	})
+}
+
 // fetchImage 下載圖片並檢查 HTTP 狀態碼，回傳回應或 nil（表示應跳過）
 func (c *Crawler) fetchImage(ctx context.Context, id int, imageURL string) *http.Response {
 	req, err := http.NewRequestWithContext(ctx, "GET", imageURL, nil)
 	if err != nil {
 		c.logger.Error("工人 #%d 建立請求失敗: %s, 錯誤: %v", id, imageURL, err)
+		c.emitDownloadFail(id, "建立請求失敗: %s", imageURL)
 		return nil
 	}
 
@@ -669,6 +740,7 @@ func (c *Crawler) fetchImage(ctx context.Context, id int, imageURL string) *http
 			c.logger.Warn("下載工人 #%d 下載被中斷", id)
 		} else {
 			c.logger.Error("工人 #%d 下載失敗 (GET): %s, 錯誤: %v", id, imageURL, err)
+			c.emitDownloadFail(id, "下載失敗: %s", imageURL)
 		}
 		return nil
 	}
@@ -676,11 +748,7 @@ func (c *Crawler) fetchImage(ctx context.Context, id int, imageURL string) *http
 	if resp.StatusCode != http.StatusOK {
 		c.logger.Error("工人 #%d 下載失敗 (狀態碼 %d): %s", id, resp.StatusCode, imageURL)
 		ioutil.CloseWithLog(resp.Body, fmt.Sprintf("工人 #%d 回應 Body", id))
-		c.emit(types.ProgressEvent{
-			Type:     types.EventDownloadFail,
-			WorkerID: id,
-			Message:  fmt.Sprintf("狀態碼 %d: %s", resp.StatusCode, imageURL),
-		})
+		c.emitDownloadFail(id, "狀態碼 %d: %s", resp.StatusCode, imageURL)
 		return nil
 	}
 	return resp
@@ -694,12 +762,14 @@ func (c *Crawler) saveToFile(resp *http.Response, savePath string, id int) {
 	dir := filepath.Dir(savePath)
 	if err := os.MkdirAll(dir, constants.DirPermission); err != nil {
 		c.logger.Error("工人 #%d 建立目錄失敗: %s, 錯誤: %v", id, dir, err)
+		c.emitDownloadFail(id, "建立目錄失敗: %s", dir)
 		return
 	}
 
 	file, err := os.Create(savePath)
 	if err != nil {
 		c.logger.Error("工人 #%d 建立檔案失敗: %s, 錯誤: %v", id, savePath, err)
+		c.emitDownloadFail(id, "建立檔案失敗: %s", savePath)
 		return
 	}
 
@@ -710,22 +780,14 @@ func (c *Crawler) saveToFile(resp *http.Response, savePath string, id int) {
 	if err != nil {
 		c.logger.Error("工人 #%d 寫入檔案失敗: %s, 錯誤: %v", id, savePath, err)
 		c.removeIncompleteFile(savePath, id)
-		c.emit(types.ProgressEvent{
-			Type:     types.EventDownloadFail,
-			WorkerID: id,
-			Message:  fmt.Sprintf("寫入失敗: %s", savePath),
-		})
+		c.emitDownloadFail(id, "寫入失敗: %s", savePath)
 		return
 	}
 
 	if written > constants.MaxImageSizeBytes {
 		c.logger.Error("工人 #%d 圖片超過大小上限 %d bytes，已捨棄: %s", id, constants.MaxImageSizeBytes, savePath)
 		c.removeIncompleteFile(savePath, id)
-		c.emit(types.ProgressEvent{
-			Type:     types.EventDownloadFail,
-			WorkerID: id,
-			Message:  fmt.Sprintf("超過大小上限: %s", savePath),
-		})
+		c.emitDownloadFail(id, "超過大小上限: %s", savePath)
 		return
 	}
 
@@ -786,15 +848,17 @@ func (c *Crawler) downloadWorker(ctx context.Context, id int, tasks <-chan types
 	}
 }
 
-// articleProducerFromFile 從檔案讀取 URL 並產生文章資訊
-func (c *Crawler) articleProducerFromFile(ctx context.Context, articleInfoChan chan<- types.ArticleInfo) {
+// articleProducerFromFile 從檔案讀取 URL 並產生文章資訊。
+// 檔案無法開啟或讀取時回傳錯誤，被中斷時回傳 nil。
+func (c *Crawler) articleProducerFromFile(ctx context.Context, articleInfoChan chan<- types.ArticleInfo) error {
 	defer close(articleInfoChan)
 	c.logger.Info("啟動檔案模式...")
 
 	file, err := os.Open(c.fileURL)
 	if err != nil {
-		c.logger.Error("開啟檔案失敗: %v", err)
-		return
+		err = fmt.Errorf("開啟檔案失敗: %w", err)
+		c.reportError("%v", err)
+		return err
 	}
 	defer ioutil.CloseWithLog(file, "檔案")
 
@@ -804,7 +868,7 @@ func (c *Crawler) articleProducerFromFile(ctx context.Context, articleInfoChan c
 		select {
 		case <-ctx.Done():
 			c.logger.Warn("檔案讀取被中斷")
-			return
+			return nil
 		default:
 		}
 
@@ -814,7 +878,7 @@ func (c *Crawler) articleProducerFromFile(ctx context.Context, articleInfoChan c
 			select {
 			case <-ctx.Done():
 				c.logger.Warn("檔案模式文章發送被中斷")
-				return
+				return nil
 			case articleInfoChan <- types.ArticleInfo{
 				URL:      line,
 				PushRate: 0, // 預設值，因為我們不知道推文數
@@ -824,6 +888,9 @@ func (c *Crawler) articleProducerFromFile(ctx context.Context, articleInfoChan c
 	}
 
 	if err := scanner.Err(); err != nil {
-		c.logger.Error("讀取檔案時發生錯誤: %v", err)
+		err = fmt.Errorf("讀取檔案時發生錯誤: %w", err)
+		c.reportError("%v", err)
+		return err
 	}
+	return nil
 }

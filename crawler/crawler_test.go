@@ -201,7 +201,7 @@ func TestCrawlerWithContext(t *testing.T) {
 
 	// Run crawler - it should stop quickly due to context timeout
 	start := time.Now()
-	crawler.Run(ctx)
+	_ = crawler.Run(ctx) // 結果取決於網路與逾時先後，此處只驗證能及時結束
 	elapsed := time.Since(start)
 
 	// Should finish quickly due to context cancellation
@@ -248,7 +248,7 @@ func TestCrawlerFileMode(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 
-	crawler.Run(ctx)
+	_ = crawler.Run(ctx) // 結果取決於網路與逾時先後，此處只驗證能及時結束
 	// Test passed if no panic occurred
 }
 
@@ -327,7 +327,7 @@ func TestCrawlerErrorHandling(t *testing.T) {
 		}
 	}()
 
-	crawler.Run(ctx)
+	_ = crawler.Run(ctx) // 結果取決於網路與逾時先後，此處只驗證能及時結束
 	// Test passes if no panic occurred
 }
 
@@ -474,7 +474,9 @@ func TestArticleProducer_StopsAtFirstPage(t *testing.T) {
 	)
 
 	ch := make(chan types.ArticleInfo, 10)
-	c.articleProducer(context.Background(), ch)
+	if err := c.articleProducer(context.Background(), ch); err != nil {
+		t.Fatalf("articleProducer() error = %v", err)
+	}
 
 	for _, u := range requestedURLs {
 		if strings.Contains(u, "index0.html") || strings.Contains(u, "index-") {
@@ -533,7 +535,9 @@ func TestArticleProducerFromFile_RequiresURLPrefix(t *testing.T) {
 	)
 
 	ch := make(chan types.ArticleInfo, 10)
-	c.articleProducerFromFile(context.Background(), ch)
+	if err := c.articleProducerFromFile(context.Background(), ch); err != nil {
+		t.Fatalf("articleProducerFromFile() error = %v", err)
+	}
 
 	var got []string
 	for a := range ch {
@@ -582,7 +586,7 @@ func TestRunWaitsForProducer(t *testing.T) {
 
 	runDone := make(chan struct{})
 	go func() {
-		c.Run(ctx)
+		_ = c.Run(ctx)
 		close(runDone)
 	}()
 
@@ -646,7 +650,7 @@ func TestRunWaitsForParsers(t *testing.T) {
 
 	runDone := make(chan struct{})
 	go func() {
-		c.Run(ctx)
+		_ = c.Run(ctx)
 		close(runDone)
 	}()
 

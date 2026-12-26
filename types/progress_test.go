@@ -11,6 +11,7 @@ func TestEventType_Constants(t *testing.T) {
 		EventDownloadDone,
 		EventDownloadFail,
 		EventCrawlerDone,
+		EventError,
 	}
 
 	seen := make(map[EventType]bool)
@@ -21,8 +22,8 @@ func TestEventType_Constants(t *testing.T) {
 		seen[et] = true
 	}
 
-	if len(seen) != 6 {
-		t.Errorf("expected 6 unique EventType values, got %d", len(seen))
+	if len(seen) != 7 {
+		t.Errorf("expected 7 unique EventType values, got %d", len(seen))
 	}
 }
 

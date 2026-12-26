@@ -76,9 +76,10 @@ func runWithTUI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger
 	}
 
 	// 在背景執行爬蟲，完成後關閉 progress channel
+	var runErr error // 於 done 關閉後才可讀取
 	done := make(chan struct{})
 	go func() {
-		c.Run(ctx)
+		runErr = c.Run(ctx)
 		close(progressCh)
 		close(done)
 	}()
@@ -89,18 +90,24 @@ func runWithTUI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger
 		PushRate: pushRate,
 	}
 
-	if err := ui.RunLiveTUI(liveCfg, progressCh, cancel); err != nil {
-		logger.Error("TUI 錯誤: %v", err)
-		os.Exit(1)
-	}
+	tuiErr := ui.RunLiveTUI(liveCfg, progressCh, cancel)
 
-	// TUI 退出後等待爬蟲收尾（waitAndCleanup），
-	// 避免 Ctrl+C 時直接退出留下寫到一半的圖片檔
+	// TUI 退出後（含出錯）等待爬蟲收尾（waitAndCleanup），
+	// 避免直接退出留下寫到一半的圖片檔
 	select {
 	case <-done:
 	default:
 		logger.Warn("正在等待爬蟲收尾...")
 		<-done
+	}
+
+	if tuiErr != nil {
+		logger.Error("TUI 錯誤: %v", tuiErr)
+		os.Exit(1)
+	}
+	if runErr != nil {
+		logger.Error("爬蟲失敗: %v", runErr)
+		os.Exit(1)
 	}
 }
 
@@ -122,6 +129,8 @@ func runWithCLI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger
 		cancel()
 	}()
 
-	// 啟動爬蟲
-	c.Run(ctx)
+	// 啟動爬蟲，失敗原因已由 Run 記錄
+	if err := c.Run(ctx); err != nil {
+		os.Exit(1)
+	}
 }

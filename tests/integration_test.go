@@ -148,7 +148,7 @@ func TestIntegrationContextCancellation(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	crawler.Run(ctx)
+	_ = crawler.Run(ctx) // 結果取決於網路與逾時先後，此處只驗證能及時結束
 	elapsed := time.Since(start)
 
 	// Should stop quickly due to context cancellation
