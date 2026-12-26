@@ -1,4 +1,4 @@
-# golangci-lint v2.3.0 配置檔案
+# golangci-lint v2 配置檔案
 version: "2"
 
 run:
@@ -17,11 +17,10 @@ linters:
     - revive
     - gocritic
     - importas
-
-linters-settings:
-  gocyclo:
-    min-complexity: 15
-  revive:
-    rules:
-      - name: exported
-        disabled: true
+  settings:
+    gocyclo:
+      min-complexity: 15
+    revive:
+      rules:
+        - name: exported
+          disabled: true

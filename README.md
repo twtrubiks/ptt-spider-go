@@ -1,6 +1,6 @@
 # Go PTT Spider - 高效能 PTT 網路爬蟲
 
-[![Go Version](https://img.shields.io/badge/Go-1.26+-blue.svg)](https://golang.org/)
+[![Go Version](https://img.shields.io/badge/Go-1.27+-blue.svg)](https://golang.org/)
 [![Go Report Card](https://img.shields.io/badge/go_report-A+-brightgreen.svg)](https://goreportcard.com/report/github.com/twtrubiks/ptt-spider-go)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -49,7 +49,7 @@ CLI 模式 (`go run main.go -board=beauty -pages=5 -push=20`)
 
 ### 安裝需求
 
-- Go 1.26 或更高版本
+- Go 1.27 或更高版本
 - 穩定的網路連線
 
 ### 快速開始
@@ -774,8 +774,8 @@ go vet ./...
 專案整合了 `golangci-lint` 進行全面的代碼品質檢查：
 
 ```bash
-# 安裝 golangci-lint
-curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.3.0
+# 安裝 golangci-lint（編譯它的 Go 版本不可低於 go.mod 的版本，升級 Go 後需一併更新）
+curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(go env GOPATH)/bin v2.16.0
 
 # 運行代碼檢查
 golangci-lint run
@@ -783,7 +783,7 @@ golangci-lint run
 # 運行基本檢查
 go vet ./...
 
-# 格式化程式碼（gofmt 在 v2.3.0 中已不是獨立 linter）
+# 格式化程式碼（gofmt 在 v2 中已不是 linter）
 gofmt -l .    # 檢查格式
 gofmt -s -w . # 自動格式化
 
