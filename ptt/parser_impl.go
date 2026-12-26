@@ -49,11 +49,15 @@ func (p *ParserImpl) ParseArticles(r io.Reader) ([]types.ArticleInfo, error) {
 		switch {
 		case pushRateStr == "爆":
 			pushRate = 100
+		case pushRateStr == "XX":
+			// 噓到爆，與「爆」對稱
+			pushRate = -100
 		case strings.HasPrefix(pushRateStr, "X"):
-			// 處理 "XX" 和 "X" 開頭的噓文
+			// PTT 網頁版以十位數顯示噓文：X1 代表 -10 ~ -19，X9 代表 -90 ~ -99，
+			// 取區間中最接近 0 的值
 			rate, err := strconv.Atoi(pushRateStr[1:])
 			if err == nil {
-				pushRate = -rate
+				pushRate = -rate * 10
 			}
 		default:
 			pushRate, _ = strconv.Atoi(pushRateStr)
@@ -119,9 +123,15 @@ func (p *ParserImpl) ParseMaxPage(body io.Reader) (int, error) {
 		return 0, errors.NewParseError("解析 HTML 失敗", err)
 	}
 
-	prevPageURL, exists := doc.Find(".btn-group-paging a:contains('‹ 上頁')").Attr("href")
-	if !exists {
+	prevButton := doc.Find(".btn-group-paging a:contains('‹ 上頁')")
+	if prevButton.Length() == 0 {
 		return 0, errors.NewParseError("無法找到上一頁按鈕", nil)
+	}
+
+	prevPageURL, exists := prevButton.Attr("href")
+	if !exists {
+		// 看板只有一頁時，「上頁」按鈕為 disabled 且沒有 href
+		return 1, nil
 	}
 
 	// 從 /bbs/Beauty/index2345.html 中提取 2345

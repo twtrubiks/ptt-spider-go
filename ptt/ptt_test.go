@@ -59,8 +59,8 @@ func TestParseArticles(t *testing.T) {
 				}
 
 				// Test third article (X5)
-				if articles[2].PushRate != -5 {
-					t.Errorf("expected push rate -5 for X5, got %d", articles[2].PushRate)
+				if articles[2].PushRate != -50 {
+					t.Errorf("expected push rate -50 for X5, got %d", articles[2].PushRate)
 				}
 			},
 		},

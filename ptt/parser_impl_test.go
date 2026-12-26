@@ -169,6 +169,56 @@ func TestParserImpl_ParseMaxPage(t *testing.T) {
 	}
 }
 
+// 看板只有一頁時，PTT 的「上頁」按鈕為 disabled 且沒有 href
+func TestParserImpl_ParseMaxPage_SinglePage(t *testing.T) {
+	html := `
+		<div class="btn-group btn-group-paging">
+			<a class="btn wide" href="/bbs/Test/index1.html">最舊</a>
+			<a class="btn wide disabled">&lsaquo; 上頁</a>
+			<a class="btn wide disabled">下頁 &rsaquo;</a>
+			<a class="btn wide" href="/bbs/Test/index.html">最新</a>
+		</div>
+	`
+	maxPage, err := NewParser().ParseMaxPage(strings.NewReader(html))
+	if err != nil {
+		t.Fatalf("ParseMaxPage failed: %v", err)
+	}
+	if maxPage != 1 {
+		t.Errorf("Expected max page 1, got %d", maxPage)
+	}
+}
+
+func TestParserImpl_ParseArticles_PushRate(t *testing.T) {
+	tests := []struct {
+		nrec string
+		want int
+	}{
+		{"爆", 100},
+		{"35", 35},
+		{"", 0},
+		{"X1", -10},
+		{"X9", -90},
+		{"XX", -100},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.nrec, func(t *testing.T) {
+			html := `<div class="r-ent"><div class="nrec"><span>` + tt.nrec +
+				`</span></div><div class="title"><a href="/bbs/Test/M.1.html">t</a></div></div>`
+			articles, err := NewParser().ParseArticles(strings.NewReader(html))
+			if err != nil {
+				t.Fatalf("ParseArticles failed: %v", err)
+			}
+			if len(articles) != 1 {
+				t.Fatalf("Expected 1 article, got %d", len(articles))
+			}
+			if articles[0].PushRate != tt.want {
+				t.Errorf("PushRate for %q = %d, want %d", tt.nrec, articles[0].PushRate, tt.want)
+			}
+		})
+	}
+}
+
 func TestNewParser(t *testing.T) {
 	parser := NewParser()
 	if parser == nil {
