@@ -1,5 +1,6 @@
-// Package ui 提供日誌輸出的抽象層，支援純文字和彩色樣式化兩種模式。
-package ui
+// Package logger 定義日誌輸出介面，並提供純文字與靜默兩種實作。
+// 彩色輸出的實作在 ui.StyledLogger，讓核心套件不必依賴終端機 UI 套件。
+package logger
 
 import "log"
 

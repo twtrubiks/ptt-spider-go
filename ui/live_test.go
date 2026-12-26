@@ -11,25 +11,6 @@ import (
 	"github.com/twtrubiks/ptt-spider-go/types"
 )
 
-func TestNoopLogger_ImplementsInterface(_ *testing.T) {
-	var _ Logger = (*NoopLogger)(nil)
-	var _ Logger = NewNoopLogger()
-}
-
-func TestNoopLogger_NoPanic(t *testing.T) {
-	logger := NewNoopLogger()
-	defer func() {
-		if r := recover(); r != nil {
-			t.Errorf("NoopLogger panicked: %v", r)
-		}
-	}()
-
-	logger.Info("test %s", "info")
-	logger.Success("test %d", 1)
-	logger.Error("test error")
-	logger.Warn("test %s %s", "a", "b")
-}
-
 func TestNewLiveModel_Defaults(t *testing.T) {
 	ch := make(chan types.ProgressEvent, 1)
 	_, cancel := context.WithCancel(context.Background())

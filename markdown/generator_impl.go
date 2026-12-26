@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/twtrubiks/ptt-spider-go/constants"
-	"github.com/twtrubiks/ptt-spider-go/errors"
 	"github.com/twtrubiks/ptt-spider-go/interfaces"
 	"github.com/twtrubiks/ptt-spider-go/internal/fileutil"
 	"github.com/twtrubiks/ptt-spider-go/types"
@@ -26,7 +25,7 @@ func NewGenerator() interfaces.MarkdownGenerator {
 func (g *GeneratorImpl) Generate(info types.MarkdownInfo) error {
 	// 確保儲存目錄存在
 	if err := os.MkdirAll(info.SaveDir, constants.DirPermission); err != nil {
-		return errors.NewFileError(fmt.Sprintf("建立目錄失敗 %s", info.SaveDir), err)
+		return fmt.Errorf("建立目錄失敗 %s: %w", info.SaveDir, err)
 	}
 
 	// 設定 Markdown 檔案路徑
@@ -56,7 +55,7 @@ func (g *GeneratorImpl) Generate(info types.MarkdownInfo) error {
 	// 將組合好的內容寫入檔案
 	err := os.WriteFile(mdFilePath, []byte(builder.String()), constants.FilePermission)
 	if err != nil {
-		return errors.NewFileError("寫入 Markdown 檔案失敗", err)
+		return fmt.Errorf("寫入 Markdown 檔案失敗: %w", err)
 	}
 
 	return nil

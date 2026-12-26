@@ -1,4 +1,4 @@
-package ui
+package logger
 
 import (
 	"bytes"
@@ -10,11 +10,6 @@ import (
 func TestPlainLogger_ImplementsInterface(_ *testing.T) {
 	var _ Logger = (*PlainLogger)(nil)
 	var _ Logger = NewPlainLogger()
-}
-
-func TestStyledLogger_ImplementsInterface(_ *testing.T) {
-	var _ Logger = (*StyledLogger)(nil)
-	var _ Logger = NewStyledLogger()
 }
 
 func TestPlainLogger_Output(t *testing.T) {
@@ -50,12 +45,16 @@ func TestPlainLogger_Output(t *testing.T) {
 	}
 }
 
-func TestStyledLogger_NoPanic(t *testing.T) {
-	logger := NewStyledLogger()
+func TestNoopLogger_ImplementsInterface(_ *testing.T) {
+	var _ Logger = (*NoopLogger)(nil)
+	var _ Logger = NewNoopLogger()
+}
 
+func TestNoopLogger_NoPanic(t *testing.T) {
+	logger := NewNoopLogger()
 	defer func() {
 		if r := recover(); r != nil {
-			t.Errorf("StyledLogger panicked: %v", r)
+			t.Errorf("NoopLogger panicked: %v", r)
 		}
 	}()
 
@@ -63,19 +62,4 @@ func TestStyledLogger_NoPanic(t *testing.T) {
 	logger.Success("test %d", 1)
 	logger.Error("test error")
 	logger.Warn("test %s %s", "a", "b")
-}
-
-func TestStyledLogger_NoFormatArgs(t *testing.T) {
-	logger := NewStyledLogger()
-
-	defer func() {
-		if r := recover(); r != nil {
-			t.Errorf("StyledLogger panicked with no format args: %v", r)
-		}
-	}()
-
-	logger.Info("simple message")
-	logger.Success("done")
-	logger.Error("failed")
-	logger.Warn("warning")
 }

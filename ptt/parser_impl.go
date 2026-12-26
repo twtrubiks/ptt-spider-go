@@ -1,13 +1,14 @@
 package ptt
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"strconv"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/twtrubiks/ptt-spider-go/constants"
-	"github.com/twtrubiks/ptt-spider-go/errors"
 	"github.com/twtrubiks/ptt-spider-go/interfaces"
 	"github.com/twtrubiks/ptt-spider-go/types"
 )
@@ -24,7 +25,7 @@ func NewParser() interfaces.Parser {
 func (p *ParserImpl) ParseArticles(r io.Reader) ([]types.ArticleInfo, error) {
 	doc, err := goquery.NewDocumentFromReader(r)
 	if err != nil {
-		return nil, errors.NewParseError("建立 goquery 文檔失敗", err)
+		return nil, fmt.Errorf("建立 goquery 文檔失敗: %w", err)
 	}
 
 	var articles []types.ArticleInfo
@@ -78,7 +79,7 @@ func (p *ParserImpl) ParseArticles(r io.Reader) ([]types.ArticleInfo, error) {
 func (p *ParserImpl) ParseArticleContent(r io.Reader) (string, []string, error) {
 	doc, err := goquery.NewDocumentFromReader(r)
 	if err != nil {
-		return "", nil, errors.NewParseError("建立 goquery 文檔失敗", err)
+		return "", nil, fmt.Errorf("建立 goquery 文檔失敗: %w", err)
 	}
 
 	// 提取文章標題
@@ -120,12 +121,12 @@ func (p *ParserImpl) ParseArticleContent(r io.Reader) (string, []string, error) 
 func (p *ParserImpl) ParseMaxPage(body io.Reader) (int, error) {
 	doc, err := goquery.NewDocumentFromReader(body)
 	if err != nil {
-		return 0, errors.NewParseError("解析 HTML 失敗", err)
+		return 0, fmt.Errorf("解析 HTML 失敗: %w", err)
 	}
 
 	prevButton := doc.Find(".btn-group-paging a:contains('‹ 上頁')")
 	if prevButton.Length() == 0 {
-		return 0, errors.NewParseError("無法找到上一頁按鈕", nil)
+		return 0, errors.New("無法找到上一頁按鈕")
 	}
 
 	prevPageURL, exists := prevButton.Attr("href")
@@ -137,12 +138,12 @@ func (p *ParserImpl) ParseMaxPage(body io.Reader) (int, error) {
 	// 從 /bbs/Beauty/index2345.html 中提取 2345
 	parts := strings.Split(strings.TrimSuffix(prevPageURL, ".html"), "index")
 	if len(parts) < 2 {
-		return 0, errors.NewParseError("無法解析頁碼", nil)
+		return 0, errors.New("無法解析頁碼")
 	}
 
 	maxPage, err := strconv.Atoi(parts[1])
 	if err != nil {
-		return 0, errors.NewParseError("頁碼轉換失敗", err)
+		return 0, fmt.Errorf("頁碼轉換失敗: %w", err)
 	}
 
 	return maxPage + 1, nil

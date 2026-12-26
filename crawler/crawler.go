@@ -23,11 +23,11 @@ import (
 	"github.com/twtrubiks/ptt-spider-go/interfaces"
 	"github.com/twtrubiks/ptt-spider-go/internal/fileutil"
 	"github.com/twtrubiks/ptt-spider-go/internal/ioutil"
+	"github.com/twtrubiks/ptt-spider-go/logger"
 	"github.com/twtrubiks/ptt-spider-go/markdown"
 	"github.com/twtrubiks/ptt-spider-go/performance"
 	"github.com/twtrubiks/ptt-spider-go/ptt"
 	"github.com/twtrubiks/ptt-spider-go/types"
-	"github.com/twtrubiks/ptt-spider-go/ui"
 )
 
 const defaultMonitorInterval = 30 * time.Second
@@ -88,8 +88,8 @@ func WithProgress(ch chan<- types.ProgressEvent) Option {
 	return func(c *Crawler) { c.progress = ch }
 }
 
-// WithLogger 設定自訂的 Logger 實作。
-func WithLogger(l ui.Logger) Option {
+// WithLogger 設定自訂的 Logger 實作，未設定時使用 PlainLogger。
+func WithLogger(l logger.Logger) Option {
 	return func(c *Crawler) { c.logger = l }
 }
 
@@ -100,7 +100,7 @@ type Crawler struct {
 	parser            interfaces.Parser            // HTML 解析器
 	markdownGenerator interfaces.MarkdownGenerator // Markdown 生成器
 	optimizer         *performance.Optimizer       // 效能優化器
-	logger            ui.Logger                    // 日誌輸出器
+	logger            logger.Logger                // 日誌輸出器
 	progress          chan<- types.ProgressEvent   // 進度事件 channel（nil 時不發送）
 	board             string                       // 看板名稱（看板模式時使用）
 	pages             int                          // 要爬取的頁數
@@ -163,7 +163,7 @@ func NewCrawler(board string, pages, pushRate int, fileURL string, cfg *config.C
 		client:            client,
 		parser:            ptt.NewParser(),
 		markdownGenerator: markdown.NewGenerator(),
-		logger:            ui.NewStyledLogger(),
+		logger:            logger.NewPlainLogger(),
 		board:             board,
 		pages:             pages,
 		pushRate:          pushRate,
@@ -191,14 +191,14 @@ func NewCrawlerWithDependencies(
 	fileURL string,
 	cfg *config.Config,
 ) *Crawler {
-	logger := ui.NewPlainLogger()
+	log := logger.NewPlainLogger()
 
 	return &Crawler{
 		client:            client,
 		parser:            parser,
 		markdownGenerator: markdownGen,
-		optimizer:         performance.NewOptimizer(defaultMonitorInterval, logger),
-		logger:            logger,
+		optimizer:         performance.NewOptimizer(defaultMonitorInterval, log),
+		logger:            log,
 		board:             board,
 		pages:             pages,
 		pushRate:          pushRate,

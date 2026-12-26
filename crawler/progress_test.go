@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/twtrubiks/ptt-spider-go/config"
+	"github.com/twtrubiks/ptt-spider-go/logger"
 	"github.com/twtrubiks/ptt-spider-go/mocks"
 	"github.com/twtrubiks/ptt-spider-go/types"
-	"github.com/twtrubiks/ptt-spider-go/ui"
 )
 
 func TestWithProgress_Option(t *testing.T) {
@@ -35,14 +35,14 @@ func TestWithProgress_Option(t *testing.T) {
 
 func TestWithLogger_Option(t *testing.T) {
 	cfg := config.DefaultConfig()
-	logger := ui.NewNoopLogger()
+	noop := logger.NewNoopLogger()
 
-	c, err := NewCrawler("test", 1, 0, "", cfg, WithLogger(logger))
+	c, err := NewCrawler("test", 1, 0, "", cfg, WithLogger(noop))
 	if err != nil {
 		t.Fatalf("NewCrawler() error = %v", err)
 	}
 
-	if c.logger != logger {
+	if c.logger != noop {
 		t.Error("WithLogger should set custom logger")
 	}
 }

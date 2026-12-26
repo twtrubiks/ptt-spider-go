@@ -10,6 +10,7 @@ import (
 	"github.com/twtrubiks/ptt-spider-go/config"
 	"github.com/twtrubiks/ptt-spider-go/constants"
 	"github.com/twtrubiks/ptt-spider-go/crawler"
+	"github.com/twtrubiks/ptt-spider-go/logger"
 	"github.com/twtrubiks/ptt-spider-go/types"
 	"github.com/twtrubiks/ptt-spider-go/ui"
 )
@@ -25,7 +26,7 @@ func main() {
 
 	flag.Parse()
 
-	logger := ui.NewStyledLogger()
+	log := ui.NewStyledLogger()
 
 	// TUI 互動模式
 	if *tuiMode {
@@ -35,7 +36,7 @@ func main() {
 			constants.DefaultPushRate,
 		)
 		if err != nil {
-			logger.Error("TUI 表單錯誤: %v", err)
+			log.Error("TUI 表單錯誤: %v", err)
 			os.Exit(1)
 		}
 		*board = tuiCfg.Board
@@ -47,7 +48,7 @@ func main() {
 	// 載入配置
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		logger.Error("載入配置失敗: %v", err)
+		log.Error("載入配置失敗: %v", err)
 		os.Exit(1)
 	}
 
@@ -56,22 +57,22 @@ func main() {
 	defer cancel()
 
 	if *tuiMode {
-		runWithTUI(ctx, cancel, logger, *board, *pages, *pushRate, *fileURL, cfg)
+		runWithTUI(ctx, cancel, log, *board, *pages, *pushRate, *fileURL, cfg)
 	} else {
-		runWithCLI(ctx, cancel, logger, *board, *pages, *pushRate, *fileURL, cfg)
+		runWithCLI(ctx, cancel, log, *board, *pages, *pushRate, *fileURL, cfg)
 	}
 }
 
 // runWithTUI 使用即時進度 TUI 模式執行爬蟲
-func runWithTUI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger, board string, pages, pushRate int, fileURL string, cfg *config.Config) {
+func runWithTUI(ctx context.Context, cancel context.CancelFunc, log logger.Logger, board string, pages, pushRate int, fileURL string, cfg *config.Config) {
 	progressCh := make(chan types.ProgressEvent, 200)
 
 	c, err := crawler.NewCrawler(board, pages, pushRate, fileURL, cfg,
 		crawler.WithProgress(progressCh),
-		crawler.WithLogger(ui.NewNoopLogger()),
+		crawler.WithLogger(logger.NewNoopLogger()),
 	)
 	if err != nil {
-		logger.Error("建立爬蟲失敗: %v", err)
+		log.Error("建立爬蟲失敗: %v", err)
 		os.Exit(1)
 	}
 
@@ -97,25 +98,25 @@ func runWithTUI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger
 	select {
 	case <-done:
 	default:
-		logger.Warn("正在等待爬蟲收尾...")
+		log.Warn("正在等待爬蟲收尾...")
 		<-done
 	}
 
 	if tuiErr != nil {
-		logger.Error("TUI 錯誤: %v", tuiErr)
+		log.Error("TUI 錯誤: %v", tuiErr)
 		os.Exit(1)
 	}
 	if runErr != nil {
-		logger.Error("爬蟲失敗: %v", runErr)
+		log.Error("爬蟲失敗: %v", runErr)
 		os.Exit(1)
 	}
 }
 
 // runWithCLI 使用傳統 CLI 模式（彩色 log 輸出）執行爬蟲
-func runWithCLI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger, board string, pages, pushRate int, fileURL string, cfg *config.Config) {
-	c, err := crawler.NewCrawler(board, pages, pushRate, fileURL, cfg)
+func runWithCLI(ctx context.Context, cancel context.CancelFunc, log logger.Logger, board string, pages, pushRate int, fileURL string, cfg *config.Config) {
+	c, err := crawler.NewCrawler(board, pages, pushRate, fileURL, cfg, crawler.WithLogger(log))
 	if err != nil {
-		logger.Error("建立爬蟲失敗: %v", err)
+		log.Error("建立爬蟲失敗: %v", err)
 		os.Exit(1)
 	}
 
@@ -125,7 +126,7 @@ func runWithCLI(ctx context.Context, cancel context.CancelFunc, logger ui.Logger
 
 	go func() {
 		<-sigChan
-		logger.Warn("收到中斷信號，正在優雅關閉爬蟲...")
+		log.Warn("收到中斷信號，正在優雅關閉爬蟲...")
 		cancel()
 	}()
 

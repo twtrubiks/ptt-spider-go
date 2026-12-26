@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/twtrubiks/ptt-spider-go/constants"
+	"github.com/twtrubiks/ptt-spider-go/logger"
 	"github.com/twtrubiks/ptt-spider-go/mocks"
-	"github.com/twtrubiks/ptt-spider-go/ui"
 )
 
 // TestDoWithRetry_UsesInjectedLogger 驗證 429 重試訊息透過注入的 Logger 輸出，
@@ -66,7 +66,7 @@ func TestDoWithRetry_ImmediateSuccess(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "http://example.com", nil)
-	resp, err := doWithRetry(context.Background(), client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(context.Background(), client, req, logger.NewNoopLogger())
 
 	if err != nil {
 		t.Fatalf("期望無錯誤，但收到: %v", err)
@@ -97,7 +97,7 @@ func TestDoWithRetry_429ThenSuccess(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "http://example.com", nil)
-	resp, err := doWithRetry(context.Background(), client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(context.Background(), client, req, logger.NewNoopLogger())
 
 	if err != nil {
 		t.Fatalf("期望無錯誤，但收到: %v", err)
@@ -125,7 +125,7 @@ func TestDoWithRetry_ExhaustedRetries(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "http://example.com", nil)
-	resp, err := doWithRetry(context.Background(), client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(context.Background(), client, req, logger.NewNoopLogger())
 
 	if err == nil {
 		t.Fatal("期望收到錯誤，但沒有")
@@ -164,7 +164,7 @@ func TestDoWithRetry_ContextCancelled(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(ctx, "GET", "http://example.com", nil)
-	resp, err := doWithRetry(ctx, client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(ctx, client, req, logger.NewNoopLogger())
 
 	if err == nil {
 		t.Fatal("期望收到錯誤，但沒有")
@@ -186,7 +186,7 @@ func TestDoWithRetry_NetworkError(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "http://example.com", nil)
-	resp, err := doWithRetry(context.Background(), client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(context.Background(), client, req, logger.NewNoopLogger())
 
 	if err == nil {
 		t.Fatal("期望收到錯誤，但沒有")
@@ -210,7 +210,7 @@ func TestDoWithRetry_Non429ErrorCode(t *testing.T) {
 	}
 
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "http://example.com", nil)
-	resp, err := doWithRetry(context.Background(), client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(context.Background(), client, req, logger.NewNoopLogger())
 
 	if err != nil {
 		t.Fatalf("期望無錯誤，但收到: %v", err)
@@ -242,7 +242,7 @@ func TestDoWithRetry_RetryAfterHeaderSeconds(t *testing.T) {
 
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "http://example.com", nil)
 	start := time.Now()
-	resp, err := doWithRetry(context.Background(), client, req, ui.NewNoopLogger())
+	resp, err := doWithRetry(context.Background(), client, req, logger.NewNoopLogger())
 	elapsed := time.Since(start)
 
 	if err != nil {
