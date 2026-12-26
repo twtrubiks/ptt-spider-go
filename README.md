@@ -23,9 +23,8 @@ Go PTT Spider 是一個使用 Go 語言編寫的高效能 PTT 網路爬蟲，專
 - **🛡️ 反爬蟲機制**: 內建延遲機制和模擬瀏覽器行為，避免被封鎖；HTTP 429 自動指數退避重試
 - **⚡ Context 優雅關閉**: 支援 Ctrl+C 中斷信號，能優雅地停止所有 Goroutine 並清理資源
 - **🏗️ 介面導向架構**: 遵循 Go 消費端定義慣例，3 個核心介面實現鬆耦合設計，採用依賴注入模式提高可測試性
-- **🎯 結構化錯誤處理**: 5種自定義錯誤類型系統，支援錯誤包裝和詳細上下文資訊
 - **🚀 效能監控**: 內建記憶體狀態監控和統計資訊
-- **🧪 高測試覆蓋率**: 完整的單元測試和整合測試，Mock 測試框架，核心模組覆蓋率 68-100%
+- **🧪 高測試覆蓋率**: 完整的單元測試和整合測試，Mock 測試框架，核心模組覆蓋率 69-100%
 
 ### 執行畫面
 
@@ -140,8 +139,15 @@ go run main.go -board=beauty -pages=5
 
 # 在另一個終端或按 Ctrl+C 來優雅停止
 # 程式會顯示: "收到中斷信號，正在優雅關閉爬蟲..."
-# 所有 Worker 會完成當前任務後停止
+# 進行中的下載會中止，未完成的半截檔會自動刪除
 ```
+
+#### 結束狀態碼
+
+| 狀態碼 | 情況 |
+|--------|------|
+| 0 | 正常結束；包含個別文章或圖片下載失敗、沒有文章達到推文門檻、使用者中斷 |
+| 1 | 完全沒有爬到內容（看板不存在、URL 檔案無法讀取、所有列表頁或所有文章皆失敗），或參數、設定檔錯誤 |
 
 ## 📁 輸出結果
 
@@ -247,9 +253,6 @@ ptt-spider-go/
 ├── interfaces/             # 核心介面定義
 │   ├── interfaces.go       # 3 個核心介面（HTTPClient、Parser、MarkdownGenerator）
 │   └── interfaces_test.go  # 介面定義驗證測試
-├── errors/                 # 結構化錯誤處理
-│   ├── errors.go          # 5種自定義錯誤類型
-│   └── errors_test.go     # 錯誤處理測試
 ├── crawler/                # 爬蟲核心邏輯
 │   ├── crawler.go         # 主要爬蟲實現（含 Option pattern 和進度事件）
 │   ├── retry.go           # HTTP 429 指數退避重試機制
@@ -257,6 +260,7 @@ ptt-spider-go/
 │   ├── retry_test.go      # 重試機制測試
 │   ├── crawler_dependency_test.go # 依賴注入測試
 │   ├── progress_test.go   # 進度事件發送測試
+│   ├── run_result_test.go # Run 回傳值測試
 │   ├── dedup_test.go      # 圖片 URL 去重測試
 │   └── collision_test.go  # 檔名/目錄名碰撞測試
 ├── ptt/                   # PTT 網站功能
@@ -284,12 +288,14 @@ ptt-spider-go/
 │   ├── types.go          # 核心資料結構
 │   ├── progress.go       # 進度事件類型（ProgressEvent、EventType）
 │   └── types_test.go     # 類型測試
-├── ui/                    # CLI 輸出樣式化與 TUI 互動介面
+├── logger/                # 日誌輸出介面（核心套件只依賴此處，不依賴 ui）
 │   ├── logger.go         # Logger 介面、PlainLogger、NoopLogger
+│   └── logger_test.go    # Logger 測試
+├── ui/                    # CLI 輸出樣式化與 TUI 互動介面
 │   ├── styled.go         # StyledLogger（Lip Gloss 彩色輸出）
 │   ├── tui.go            # TUI 互動式啟動表單（huh）
 │   ├── live.go           # 即時進度 TUI（Bubble Tea + 進度條）
-│   ├── logger_test.go    # Logger 測試
+│   ├── styled_test.go    # StyledLogger 測試
 │   ├── tui_test.go       # TUI 表單測試
 │   └── live_test.go      # 即時進度 TUI 測試
 ├── config/                # 配置管理模組
@@ -341,7 +347,7 @@ ptt-spider-go/
 - 自動處理 PTT over18 驗證
 - 隨機延遲機制（500ms-2s）
 - HTTP 429 自動重試機制：
-  - 最多重試 3 次，使用指數退避演算法（1s → 2s → 4s，上限 30s）
+  - 最多嘗試 3 次（含首次請求），使用指數退避演算法（1s → 2s，單次等待上限 30s）
   - 支援 `Retry-After` header 解析（秒數和 HTTP-date 格式）
   - 重試期間可被 Context 取消，確保優雅關閉
 
@@ -350,15 +356,15 @@ ptt-spider-go/
 - **信號監聽**: 自動監聽 `SIGINT` (Ctrl+C) 和 `SIGTERM` 信號
 - **級聯取消**: Context 取消會傳播到所有 Goroutine
 - **資源清理**: 確保所有 HTTP 連線和檔案資源正確關閉
-- **進度保護**: 正在下載的檔案會完成後再停止
+- **半截檔清理**: 進行中的下載會中止，未寫完的檔案會自動刪除
 - **狀態報告**: 清楚顯示因中斷信號而結束的狀態
 
 ### 5. HTML 解析功能
 
 - **智能解析**: 使用 goquery 進行高效 DOM 操作
-- **價文識別**: 自動繪新價文計算（處理 "99" 等字串）
+- **推文數解析**: 將列表頁的推文數轉為數值（「爆」視為 100，「X1」～「X9」視為 -10～-90，「XX」視為 -100）
 - **文章過濾**: 根據推文數篩選熱門文章
-- **下一頁處理**: 自動找到「上一頁」連結進行連續爬取
+- **頁碼推算**: 從看板首頁的「上頁」連結推算最新頁碼，再依序往前爬取
 
 ## 🏗️ 介面導向設計
 
@@ -423,71 +429,6 @@ func TestCrawler_WithMock(t *testing.T) {
 - **[bubbles v2](https://github.com/charmbracelet/bubbles)**: TUI 元件庫（進度條）
 - **Go 標準庫**: context, net/http, sync, os/signal 等
 
-## 🎯 結構化錯誤處理
-
-### 錯誤類型系統
-
-專案實現了完整的結構化錯誤處理系統，定義 5 種自定義錯誤類型：
-
-#### 錯誤類型定義
-
-```go
-type ErrorType int
-
-const (
-    NetworkError     ErrorType = iota // 網路相關錯誤
-    ParseError                        // 解析相關錯誤
-    FileError                        // 檔案相關錯誤
-    ConfigError                      // 配置相關錯誤
-    ValidationError                  // 驗證相關錯誤
-)
-```
-
-#### CrawlerError 結構
-
-```go
-type CrawlerError struct {
-    Type    ErrorType                // 錯誤類型
-    Message string                   // 錯誤訊息
-    Cause   error                   // 原始錯誤
-    Context map[string]interface{}  // 上下文資訊
-}
-
-// 錯誤包裝和上下文（WithContext 回傳新副本，不修改原始實例）
-err := NewNetworkError("HTTP 請求失敗", originalErr).
-    WithContext("url", "https://www.ptt.cc/bbs/Beauty").
-    WithContext("retry_count", 3)
-```
-
-### 錯誤處理優勢
-
-1. **類型安全**: 明確的錯誤類型分類和檢查
-2. **上下文資訊**: 豐富的錯誤上下文，便於除錯
-3. **錯誤鏈**: 支援 Go 1.13+ 的錯誤包裝和解包
-4. **一致性**: 統一的錯誤創建和處理模式
-
-### 使用範例
-
-```go
-// 錯誤創建
-if resp.StatusCode == 429 {
-    return NewNetworkError("請求過於頻繁", nil).
-        WithContext("status_code", resp.StatusCode).
-        WithContext("retry_after", resp.Header.Get("Retry-After"))
-}
-
-// 錯誤檢查
-if err != nil {
-    if IsNetworkError(err) {
-        log.Printf("網路錯誤: %v", err)
-        // 網路重試邏輯
-    } else if IsParseError(err) {
-        log.Printf("解析錯誤: %v", err)
-        // 解析錯誤處理
-    }
-}
-```
-
 ## 🚀 效能監控
 
 ### 記憶體監控系統
@@ -530,7 +471,6 @@ http:
 - **time.NewTimer**: 替代 `select` 中的 `time.After`，避免未觸發的 timer 無法被 GC 回收造成洩漏
 - **startProducer goroutine**: 非同步啟動生產者，避免 context 取消時阻塞在 channel 寫入造成 deadlock；`Run` 返回前會等待生產者與所有解析器結束，避免 TUI 模式對已關閉的 progress channel 發送事件造成 panic
 - **CloseWithLog**: 統一透過 `internal/ioutil.CloseWithLog` 處理 `io.Closer` 關閉，確保錯誤不被靜默忽略
-- **CrawlerError 不可變性**: `WithContext` 回傳新副本，`IsXxxError` 改用 `errors.As` 支援 wrapped error 鏈
 
 ### 核心資料型別與介面實現
 
@@ -566,7 +506,7 @@ func (p *ParserImpl) ParseArticles(body io.Reader) ([]ArticleInfo, error) {
     // 使用 goquery 解析 HTML 內容
     doc, err := goquery.NewDocumentFromReader(body)
     if err != nil {
-        return nil, NewParseError("HTML 解析失敗", err)
+        return nil, fmt.Errorf("建立 goquery 文檔失敗: %w", err)
     }
     // ... 解析邏輯
 }
@@ -605,27 +545,31 @@ func main() {
     }()
 
     // 啟動爬蟲（內部所有 Worker 都會檢查 ctx 狀態）
-    c.Run(ctx)
+    if err := c.Run(ctx); err != nil {
+        os.Exit(1)
+    }
 }
 
 // crawler.go — Run 方法
-func (c *Crawler) Run(ctx context.Context) {
+func (c *Crawler) Run(ctx context.Context) error {
     channels := c.initializeChannels()
     workers := c.startWorkers(ctx, channels)
-    producerDone := make(chan struct{})
+    producerErr := make(chan error, 1)
     go func() {
-        defer close(producerDone)
-        c.startProducer(ctx, channels.ArticleInfo)
+        producerErr <- c.startProducer(ctx, channels.ArticleInfo)
     }()
     c.waitAndCleanup(workers, channels) // 同步等待 parsers 結束後才關閉下游 channel
-    <-producerDone // ctx 取消時 workers 會提前退出，需等 producer 結束才返回
+    err := <-producerErr // ctx 取消時 workers 會提前退出，需等 producer 結束才返回
+    // ...所有文章皆失敗時也視為錯誤
+    return err
 }
 ```
 
 ### 錯誤處理
 
+- 錯誤以 `fmt.Errorf("...: %w", err)` 逐層加上說明，保留錯誤鏈，可用 `errors.Is` / `errors.As` 判斷原始錯誤
 - 網路連線失敗自動跳過
-- HTTP 429 自動指數退避重試（最多 3 次，支援 Retry-After header）
+- HTTP 429 自動指數退避重試（含首次最多 3 次請求，支援 Retry-After header）
 - 檔案寫入失敗記錄但不中斷程式
 - Context 取消時優雅退出，避免資源洩漏
 
@@ -656,12 +600,11 @@ go tool cover -html=coverage.out -o coverage.html
 ### 測試架構與覆蓋率
 
 **當前測試覆蓋率**:
-- **config**: 97.3% (config_test.go - 配置載入測試)
-- **markdown**: 94.7% (generator_impl_test.go - 生成器測試)
-- **errors**: 90.0% (errors_test.go - 錯誤處理測試)
-- **ptt**: 87.5% (parser_impl_test.go - Mock 解析測試)
-- **crawler**: 68.9% (crawler_test.go, retry_test.go, crawler_dependency_test.go)
-- **mocks**: 100% (mocks_test.go - Mock 框架測試)
+- **config**: 98.0% (config_test.go - 配置載入測試)
+- **markdown**: 93.8% (generator_impl_test.go - 生成器測試)
+- **ptt**: 88.0% (parser_impl_test.go - Mock 解析測試)
+- **crawler**: 87.6% (crawler_test.go, retry_test.go, crawler_dependency_test.go)
+- **mocks**: 69.2% (mocks_test.go - Mock 框架測試)
 - **performance**: 100% (optimizer_test.go - 效能監控器測試)
 
 ### Mock 測試框架
@@ -683,7 +626,9 @@ func TestCrawler_WithMockHTTPClient(t *testing.T) {
     }
 
     crawler := NewCrawlerWithDependencies(mockClient, mockParser, ...)
-    crawler.Run(ctx) // Run 無回傳值
+    if err := crawler.Run(ctx); err != nil { // 完全沒有爬到內容時回傳錯誤
+        t.Fatal(err)
+    }
 }
 ```
 
@@ -700,18 +645,17 @@ func TestCrawler_WithMockHTTPClient(t *testing.T) {
 ├── mocks/                  # Mock 測試框架
 │   ├── mocks.go           # Mock 物件定義
 │   └── mocks_test.go      # Mock 框架測試
-├── config/config_test.go   # 配置載入測試 (97.3%)
+├── config/config_test.go   # 配置載入測試 (98.0%)
 ├── ptt/
 │   ├── ptt_test.go        # PTT 整合測試
-│   └── parser_impl_test.go # 解析器 Mock 測試 (87.5%)
+│   └── parser_impl_test.go # 解析器 Mock 測試 (88.0%)
 ├── crawler/
 │   ├── crawler_test.go    # 爬蟲邏輯測試
 │   ├── retry_test.go      # 重試機制測試
-│   └── crawler_dependency_test.go # DI 測試 (68.9%)
+│   └── crawler_dependency_test.go # DI 測試 (87.6%)
 ├── markdown/
 │   ├── markdown_test.go   # Markdown 測試
-│   └── generator_impl_test.go # 生成器測試 (94.7%)
-├── errors/errors_test.go   # 錯誤處理測試 (90.0%)
+│   └── generator_impl_test.go # 生成器測試 (93.8%)
 └── types/types_test.go     # 資料結構測試
 ```
 
@@ -751,10 +695,6 @@ func TestCrawler_WithMockHTTPClient(t *testing.T) {
 ### 調試技巧
 
 ```bash
-# 開啟詳細日誌
-export DEBUG=true
-go run main.go -board=beauty -pages=1
-
 # 測試單一文章
 echo "https://www.ptt.cc/bbs/Beauty/M.xxxxx.html" > test.txt
 go run main.go -file=test.txt

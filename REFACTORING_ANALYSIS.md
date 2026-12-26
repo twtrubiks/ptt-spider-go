@@ -86,6 +86,8 @@ overEighteenURL, err := url.Parse(constants.Over18URL)
 #### 位置: 整個專案
 **原問題**: 缺少自定義錯誤類型，使用通用 error
 
+> 後續更新：`errors` 套件已移除。沒有任何呼叫端判斷錯誤類型，現改用標準庫的 `fmt.Errorf("...: %w", err)` 與 `errors.New`。以下為當時的紀錄。
+
 **已重構**: 現在有完整的結構化錯誤處理系統 (`errors/errors.go`)：
 - 定義 5 種錯誤類型：NetworkError, ParseError, FileError, ConfigError, ValidationError
 - 支援 Go 1.13+ 的 `Unwrap()` 和 `Is()` 方法
@@ -237,6 +239,8 @@ const (
 
 #### 4. 改進錯誤處理 (已完成)
 **目標**: 定義自定義錯誤類型，提供更好的錯誤上下文
+
+> 後續更新：`errors` 套件已移除。沒有任何呼叫端判斷錯誤類型，現改用標準庫的 `fmt.Errorf("...: %w", err)` 與 `errors.New`。以下為當時的紀錄。
 
 **檔案**: `errors/errors.go`
 ```go
@@ -532,6 +536,8 @@ crawler := &Crawler{
 ### 完成項目
 
 #### 1. 定義自定義錯誤類型 (errors/errors.go)
+> 後續更新：`errors` 套件已移除。沒有任何呼叫端判斷錯誤類型，現改用標準庫的 `fmt.Errorf("...: %w", err)` 與 `errors.New`。以下為當時的紀錄。
+
 **實施內容**:
 - 建立結構化錯誤處理系統
 - 定義 5 種錯誤類型: NetworkError, ParseError, FileError, ConfigError, ValidationError

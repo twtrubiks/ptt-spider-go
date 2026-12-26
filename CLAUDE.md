@@ -64,14 +64,14 @@ articleProducer (1 goroutine)
 | `ptt` | PTT 網站整合：HTTP client（含連線池和 Over18 cookie）、HTML 解析（goquery） |
 | `interfaces` | 3 個核心介面：`HTTPClient`、`Parser`、`MarkdownGenerator` |
 | `types` | 資料結構：`ArticleInfo`、`DownloadTask`、`MarkdownInfo`、`ProgressEvent` |
-| `config` | YAML 設定載入，失敗時自動降級為預設值；數值驗證，非法值退回預設 |
-| `errors` | 5 種結構化錯誤型別，支援 `errors.As`/`errors.Is` |
+| `config` | YAML 設定載入，檔案不存在時使用預設值，讀取或解析失敗時回傳錯誤；數值驗證，非法值退回預設 |
 | `markdown` | 為每篇文章產生帶圖片連結的 Markdown 檔案 |
 | `performance` | 記憶體和 goroutine 監控 |
 | `mocks` | Function field pattern 的 mock 物件（無外部 mock 框架） |
 | `internal/fileutil` | 圖片 URL → 本地檔名推導（含碰撞序號後綴），crawler 與 markdown 共用 |
 | `internal/ioutil` | `CloseWithLog` 統一資源關閉 |
-| `ui` | `Logger` 介面與實作：`PlainLogger`（純文字）、`StyledLogger`（Lip Gloss 彩色輸出）、`NoopLogger`（靜默）；TUI 互動式啟動表單（`huh`）；即時進度 TUI（Bubble Tea） |
+| `logger` | `Logger` 介面與 `PlainLogger`（純文字，預設）、`NoopLogger`（靜默）；核心套件只依賴此處，不可 import `ui` |
+| `ui` | `StyledLogger`（Lip Gloss 彩色輸出，由 `main.go` 注入）；TUI 互動式啟動表單（`huh`）；即時進度 TUI（Bubble Tea） |
 
 ### 依賴注入
 
@@ -84,7 +84,7 @@ articleProducer (1 goroutine)
 
 ```go
 crawler.WithProgress(ch)  // 注入進度事件 channel（TUI 即時進度用）
-crawler.WithLogger(l)     // 注入自訂 Logger
+crawler.WithLogger(l)     // 注入自訂 Logger（未設定時為 PlainLogger）
 ```
 
 ### Mock 模式
@@ -139,6 +139,8 @@ mockParser := &mocks.MockParser{
 - 使用 `ioutil.CloseWithLog()` 關閉所有 `io.Closer` 資源
 - 圖片檔名一律透過 `fileutil.ImageFileNames()` 推導（crawler 下載存檔與 markdown 產生連結必須用同一列表呼叫，檔名才會一致）；圖片 URL 為外部可控，非法字元與非圖片副檔名的處理集中在 `fileutil.ImageFileName()`，不要在別處自行組檔名
 - 同篇文章的圖片 URL 派發前需去重；目錄名由 `Crawler.uniqueDirName` 分配（撞名加序號後綴）
-- 錯誤型別使用不可變模式（`WithContext()` 回傳新副本）
+- crawler 內的錯誤一律透過 `reportError()` 回報，圖片下載失敗則用 `emitDownloadFail()`；只呼叫 `logger.Error` 的話，TUI 模式（`NoopLogger`）下使用者看不到
+- `Run()` 只在完全沒有爬到內容時回傳錯誤（main 以狀態碼 1 結束）；個別文章或圖片失敗、使用者中斷都回傳 nil
+- 錯誤使用標準庫：`fmt.Errorf("...: %w", err)` 包裝、`errors.New` 建立；沒有呼叫端需要判斷類型時，不要新增自訂錯誤型別
 - `startProducer` 必須在 goroutine 中執行（避免 context 取消時 deadlock），且 `Run()` 需等待該 goroutine 結束才返回（避免 TUI 模式 close(progressCh) 後 producer 的 emit 對已關閉 channel 做 send 造成 panic）
 - `waitAndCleanup` 必須在主流程同步等待 `Parsers.Wait()`（不可放進 detached goroutine）：ctx 取消時 downloaders/markdown 會先退出，若不等 parsers，`Run()` 會在 parser 仍在 `processArticle` 中時返回，其後的 emit 同樣會對已關閉的 progress channel panic

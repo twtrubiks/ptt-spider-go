@@ -13,7 +13,7 @@
 | 架構層面 | 初始實現 | 重構後實現 |
 |----------|----------|------------|
 | **設計模式** | 基礎生產者-消費者 | 介面導向 + 依賴注入 |
-| **錯誤處理** | 通用 error | 結構化錯誤系統 (5種類型) |
+| **錯誤處理** | 通用 error | `fmt.Errorf` 包裝，保留錯誤鏈 |
 | **測試架構** | 基礎測試 (~40%) | Mock框架 + 良好覆蓋率 (68-100%) |
 | **模組設計** | 5個基礎模組 | 3 個核心介面 + 實現分離（遵循消費端定義慣例） |
 | **效能優化** | 基本並發 | 記憶體監控 + HTTP Transport 連線池配置 |
@@ -56,28 +56,6 @@
 └─────────────────┘    └──────────────────┘
 ```
 
-## 結構化錯誤處理系統
-
-### 5種自定義錯誤類型
-
-```go
-type ErrorType int
-
-const (
-    NetworkError     ErrorType = iota  // 網路相關錯誤
-    ParseError                         // 解析相關錯誤
-    FileError                          // 檔案相關錯誤
-    ConfigError                        // 配置相關錯誤
-    ValidationError                    // 驗證相關錯誤
-)
-```
-
-### 錯誤處理特點
-- **錯誤包裝**: 支援 Go 1.13+ 的錯誤鏈
-- **上下文資訊**: 豐富的錯誤上下文
-- **類型安全**: 明確的錯誤分類
-- **除錯友善**: 詳細的錯誤訊息
-
 ## 核心功能特性
 
 ### 基礎功能
@@ -94,10 +72,9 @@ const (
 - ✅ **Context 優雅關閉**: 中斷信號處理
 - ✅ **HTTP 連線池配置**: 透過 config.yaml 調整 Transport 參數
 - ✅ **效能監控**: 記憶體狀態監控和統計資訊
-- ✅ **HTTP 429 指數退避重試**: 自動重試最多 3 次，支援 Retry-After header 解析
+- ✅ **HTTP 429 指數退避重試**: 含首次最多 3 次請求，支援 Retry-After header 解析
 - ✅ **math/rand/v2**: 使用 per-goroutine 隨機數生成器，避免全域鎖競爭
 - ✅ **Timer 資源管理**: 使用 `time.NewTimer` 替代 `time.After`，避免 timer 洩漏
-- ✅ **CrawlerError 不可變性**: `WithContext` 回傳新副本，確保並發安全
 - ✅ **Config.Load 嚴格錯誤處理**: 讀取或解析失敗時回傳錯誤，不再靜默降級
 - ✅ **Crawler 封裝性**: 所有 Crawler 欄位改為 unexported，強制透過建構函式建立
 - ✅ **CloseWithLog 統一關閉**: `internal/ioutil.CloseWithLog` 統一處理 `io.Closer` 錯誤記錄
@@ -111,7 +88,6 @@ const (
 - ✅ **依賴注入**: 提高可測試性
 - ✅ **Mock 測試框架**: 完整的單元測試
 - ✅ **良好測試覆蓋率**: 核心模組 68-100% 覆蓋率
-- ✅ **結構化錯誤處理**: 5種錯誤類型
 
 ## 效能優化實測
 
@@ -154,9 +130,6 @@ ptt-spider-go/
 ├── interfaces/             # 核心介面定義
 │   ├── interfaces.go      # 3 個核心介面（HTTPClient、Parser、MarkdownGenerator）
 │   └── interfaces_test.go # 介面定義驗證測試
-├── errors/                 # 結構化錯誤處理
-│   ├── errors.go          # 錯誤類型定義
-│   └── errors_test.go     # 錯誤測試
 ├── crawler/                # 爬蟲核心邏輯
 │   ├── crawler.go         # 爬蟲實現
 │   ├── retry.go           # HTTP 429 指數退避重試機制
@@ -202,7 +175,6 @@ ptt-spider-go/
 | ptt | 新增 | 87.5% | - |
 | markdown | 新增 | 94.7% | - |
 | config | 94.6% | 97.3% | +2.7% |
-| errors | 新增 | 90.0% | - |
 | mocks | 新增 | 100.0% | - |
 | performance | 新增 | 100.0% | - |
 
